@@ -1,0 +1,6 @@
+.build/
+MiniMail.app/
+.DS_Store
+*.zip
+*.dmg
+dist/
