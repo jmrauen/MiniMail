@@ -8,19 +8,23 @@ struct MailServerError: LocalizedError {
 // MARK: Verbindung (TLS über URLSessionStreamTask, auch STARTTLS)
 
 final class MailStream {
+    /// Eigene Session je Verbindung: Über `URLSession.shared` ist die App beim gleichzeitigen Aufbau mehrerer
+    /// Verbindungen einmal in CFNetwork abgestürzt (`addConnectionlessTask`, Speicherfehler).
+    private let session = URLSession(configuration: .ephemeral)
     private let task: URLSessionStreamTask
     private var buffer = Data()
     private let timeout: TimeInterval
 
     init(host: String, port: Int, tls: Bool, timeout: TimeInterval = 60) {
-        task = URLSession.shared.streamTask(withHostName: host, port: port)
+        task = session.streamTask(withHostName: host, port: port)
         self.timeout = timeout
         task.resume()
         if tls { task.startSecureConnection() }
     }
 
     func startTLS() { task.startSecureConnection() }
-    func close() { task.cancel() }
+    func close() { task.cancel(); session.finishTasksAndInvalidate() }
+    deinit { session.invalidateAndCancel() }
 
     private func fill() async throws {
         let (data, eof) = try await Self.once { (done: @escaping (Result<(Data?, Bool), Error>) -> Void) in
