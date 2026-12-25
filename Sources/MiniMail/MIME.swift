@@ -365,12 +365,13 @@ struct ParsedMail {
     static func decodeTransfer(_ body: Data, _ cte: String?) -> Data {
         switch (cte ?? "").lowercased().trimmingCharacters(in: .whitespaces) {
         case "base64":
-            let clean = String(decoding: body, as: UTF8.self).filter { !$0.isWhitespace }
-            var t = clean
+            // Direkt auf den Bytes: Zeichenweises Filtern als Text dauert bei großen Anhängen über 100-mal so lang.
+            if let d = Data(base64Encoded: body, options: .ignoreUnknownCharacters) { return d }
+            var t = body.filter { $0 != 32 && !(9...13).contains($0) }
             // Abgeschnittene Daten (z. B. nur der Anfang für die Vorschau): ein einzelnes
             // überzähliges Zeichen ist nicht dekodierbar und ließe das Ganze scheitern.
-            if t.count % 4 == 1, !t.hasSuffix("=") { t.removeLast() }
-            while t.count % 4 != 0 { t += "=" }
+            if t.count % 4 == 1, t.last != 61 { t.removeLast() }
+            while t.count % 4 != 0 { t.append(61) }
             return Data(base64Encoded: t) ?? Data()
         case "quoted-printable":
             return MIMEText.quotedPrintable(body)

@@ -50,14 +50,22 @@ final class AddressBook {
            let list = try? JSONDecoder().decode([Contact].self, from: d)
         {
             contacts = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            // Bereits gespeicherte automatische Absender entfernen.
-            let before = contacts.count
-            contacts = contacts.filter { !Self.isAutomated($0.value.address) || ($0.value.sent ?? 0) > 0 }
-            if contacts.count != before { scheduleSave() }
+            // Bereits gespeicherte automatische Absender entfernen. Neue kommen gar nicht erst hinein,
+            // daher nur nötig, bis ein Durchlauf mit den aktuellen Regeln nichts mehr findet.
+            if UserDefaults.standard.integer(forKey: Self.filterKey) != Self.filterVersion {
+                let before = contacts.count
+                contacts = contacts.filter { !Self.isAutomated($0.value.address) || ($0.value.sent ?? 0) > 0 }
+                if contacts.count != before { scheduleSave() }
+                else { UserDefaults.standard.set(Self.filterVersion, forKey: Self.filterKey) }
+            }
         }
     }
 
     // MARK: Filter für automatische Absender
+
+    private static let filterKey = "addressFilterVersion"
+    /// Bei jeder Änderung an den Regeln unten erhöhen, damit das gespeicherte Adressbuch neu geprüft wird.
+    private static let filterVersion = 1
 
     private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 

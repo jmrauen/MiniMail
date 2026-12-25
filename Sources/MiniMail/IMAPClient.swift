@@ -13,6 +13,8 @@ final class MailStream {
     private let session = URLSession(configuration: .ephemeral)
     private let task: URLSessionStreamTask
     private var buffer = Data()
+    /// Bis hierhin ist `buffer` gelesen. Aufgeräumt wird erst beim Nachladen, nicht nach jeder Zeile.
+    private var pos = 0
     private let timeout: TimeInterval
 
     init(host: String, port: Int, tls: Bool, timeout: TimeInterval = 60) {
@@ -32,28 +34,32 @@ final class MailStream {
                 done(err.map { .failure($0) } ?? .success((d, eof)))
             }
         }
-        if let data, !data.isEmpty { buffer.append(data); return }
+        if let data, !data.isEmpty {
+            if pos > 0 { buffer = Data(buffer[pos...]); pos = 0 }
+            buffer.append(data)
+            return
+        }
         if eof { throw MailServerError(message: "Der Server hat die Verbindung beendet.") }
     }
 
     /// Eine Zeile ohne CRLF.
     func readLine() async throws -> Data {
         while true {
-            if let nl = buffer.firstIndex(of: 10) {
-                var line = buffer[buffer.startIndex..<nl]
+            if let nl = buffer[pos...].firstIndex(of: 10) {
+                var line = buffer[pos..<nl]
                 if line.last == 13 { line = line.dropLast() }
-                let out = Data(line)
-                buffer.removeSubrange(buffer.startIndex...nl)
-                return out
+                pos = nl + 1
+                return Data(line)
             }
             try await fill()
         }
     }
 
     func readBytes(_ n: Int) async throws -> Data {
-        while buffer.count < n { try await fill() }
-        let out = Data(buffer.prefix(n))
-        buffer.removeFirst(n)
+        while buffer.count - pos < n { try await fill() }
+        let out = Data(buffer[pos..<(pos + n)])
+        pos += n
+        if pos == buffer.count { buffer = Data(); pos = 0 } // große Mail nicht im Speicher halten
         return out
     }
 

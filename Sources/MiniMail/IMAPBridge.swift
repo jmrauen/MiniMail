@@ -89,6 +89,8 @@ actor IMAPSession {
     private var inboxPrefix: String?
     private var parsed: [String: (mail: ParsedMail, flags: Set<String>, date: Date?)] = [:]
     private var parsedOrder: [String] = []
+    /// Laufende Abrufe ganzer Mails: Inhalt, Anhänge und Verlauf fragen gleichzeitig und teilen sich den Abruf.
+    private var loading: [String: Task<(mail: ParsedMail, flags: Set<String>, date: Date?), Error>] = [:]
     private var previews: [String: String] = [:]
     private let previewStore: IMAPPreviewStore
     /// Versuche je Mail: erst die ersten 32 KB, ohne Ergebnis dann ein größerer Ausschnitt.
@@ -755,6 +757,14 @@ actor IMAPSession {
 
     private func fullMessage(_ id: String) async throws -> (mail: ParsedMail, flags: Set<String>, date: Date?) {
         if let p = parsed[id] { return p }
+        if let t = loading[id] { return try await t.value }
+        let t = Task { try await loadFullMessage(id) }
+        loading[id] = t
+        defer { loading[id] = nil }
+        return try await t.value
+    }
+
+    private func loadFullMessage(_ id: String) async throws -> (mail: ParsedMail, flags: Set<String>, date: Date?) {
         guard let (raw, uid) = Self.splitMessageID(id) else { throw notFound() }
         let r = try await conn().perform { c in
             try await c.select(raw)
