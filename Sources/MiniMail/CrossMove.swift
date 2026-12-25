@@ -178,15 +178,6 @@ extension AppModel {
                 self.show("Rückgängig fehlgeschlagen: \(error.localizedDescription)")
             }
         }
-        let token = UndoToken()
-        undoTokens.append(token)
-        undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-        undoManager?.setActionName("Verschieben")
-        let t = UndoToast(text: "Verschoben nach \(label(dst))\(name.isEmpty ? "" : " / \(name)")", token: token, undo: undo)
-        toast = t
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.toast?.id == t.id { self?.toast = nil }
-        }
+        registerUndo("Verschieben", text: "Verschoben nach \(label(dst))\(name.isEmpty ? "" : " / \(name)")", undo: undo)
     }
 }

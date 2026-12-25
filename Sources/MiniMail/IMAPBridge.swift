@@ -431,31 +431,10 @@ actor IMAPSession {
     // MARK: Nachrichtenlisten
 
     private static func parseFetch(_ r: IMAPResponse) -> [HeaderInfo] {
-        var out: [HeaderInfo] = []
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "d-MMM-yyyy HH:mm:ss Z"
-        for u in r.untagged where u.count >= 3 && u[1].text?.uppercased() == "FETCH" {
-            let seq = u[0].int ?? 0
-            let items = u[2].items
-            var info = HeaderInfo(uid: 0, seq: seq, flags: [], date: nil, size: 0, headers: MIMEHeaders(Data()))
-            var i = 0
-            while i + 1 < items.count {
-                let k = items[i].text?.uppercased() ?? ""
-                let v = items[i + 1]
-                switch k {
-                case "UID": info.uid = v.int ?? 0
-                case "FLAGS": info.flags = Set(v.items.compactMap { $0.text?.uppercased() })
-                case "INTERNALDATE": info.date = v.text.flatMap { df.date(from: $0.trimmingCharacters(in: .whitespaces)) }
-                case "RFC822.SIZE": info.size = v.int ?? 0
-                default:
-                    if k.hasPrefix("BODY[HEADER"), let d = v.data { info.headers = MIMEHeaders(d) }
-                }
-                i += 2
-            }
-            if info.uid > 0 { out.append(info) }
+        r.fetched.filter { $0.items.uid > 0 }.map { f in
+            HeaderInfo(uid: f.items.uid, seq: f.seq, flags: f.items.flags, date: f.items.internalDate,
+                       size: f.items["RFC822.SIZE"]?.int ?? 0, headers: MIMEHeaders(f.items.body ?? Data()))
         }
-        return out
     }
 
     private func fetchHeaders(_ c: IMAPConnection, uidSet: String? = nil, seqRange: String? = nil) async throws -> [HeaderInfo] {
@@ -540,8 +519,7 @@ actor IMAPSession {
             let exists = try await c.select(raw)
             if let searchCmd {
                 let r = try await c.raw(searchCmd)
-                let uids = r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }
-                    .flatMap { $0.dropFirst().compactMap(\.int) }.sorted(by: >)
+                let uids = r.searchHits.sorted(by: >)
                 let page = Array(uids.dropFirst(skip).prefix(top))
                 guard !page.isEmpty else { return ([], false) }
                 let list = try await self.fetchHeaders(c, uidSet: page.map(String.init).joined(separator: ","))
@@ -597,7 +575,7 @@ actor IMAPSession {
                 let uids: [Int] = (try? await conn(bulk: true).perform { c in
                     try await c.select(f.raw)
                     let r = try await c.raw([.text("UID SEARCH FROM "), imapString(addr)])
-                    return r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }.flatMap { $0.dropFirst().compactMap(\.int) }
+                    return r.searchHits
                 }) ?? []
                 for u in uids.prefix(500) { out.append(["id": Self.messageID(f.raw, u), "parentFolderId": f.id]) }
                 if out.count >= 2000 { break }
@@ -632,10 +610,7 @@ actor IMAPSession {
         if !to.isEmpty { crit += [.text(" OR TO "), imapString(to), .text(" CC "), imapString(to)] }
         add("SUBJECT", subject)
         if let d = try? Date.ISO8601FormatStyle().year().month().day().parse(since) {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.timeZone = TimeZone(identifier: "UTC")
-            f.dateFormat = "d-MMM-yyyy"
+            let f = imapDateFormatter("d-MMM-yyyy", utc: true)
             crit.append(.text(" SINCE \(f.string(from: d))"))
         }
         if unseen { crit.append(.text(" UNSEEN")) }
@@ -654,8 +629,7 @@ actor IMAPSession {
             let infos: [HeaderInfo] = (try? await conn(bulk: true).perform { c in
                 try await c.select(f.raw)
                 let r = try await c.raw(cmd)
-                let uids = r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }
-                    .flatMap { $0.dropFirst().compactMap(\.int) }.sorted(by: >).prefix(perFolder)
+                let uids = r.searchHits.sorted(by: >).prefix(perFolder)
                 guard !uids.isEmpty else { return [] }
                 return try await self.fetchHeaders(c, uidSet: uids.map(String.init).joined(separator: ","))
             }) ?? []
@@ -675,7 +649,7 @@ actor IMAPSession {
             let infos: [HeaderInfo] = (try? await conn().perform { c in
                 try await c.select(raw)
                 let r = try await c.raw([.text("UID SEARCH HEADER MESSAGE-ID "), imapString(mid)])
-                let uids = r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }.flatMap { $0.dropFirst().compactMap(\.int) }
+                let uids = r.searchHits
                 guard !uids.isEmpty else { return [] }
                 return try await self.fetchHeaders(c, uidSet: uids.map(String.init).joined(separator: ","))
             }) ?? []
@@ -703,8 +677,7 @@ actor IMAPSession {
                     .text(" HEADER REFERENCES "), imapString(cid),
                     .text(" HEADER IN-REPLY-TO "), imapString(cid),
                 ])
-                let uids = r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }
-                    .flatMap { $0.dropFirst().compactMap(\.int) }.sorted(by: >).prefix(30)
+                let uids = r.searchHits.sorted(by: >).prefix(30)
                 guard !uids.isEmpty else { return [] }
                 return try await self.fetchHeaders(c, uidSet: uids.map(String.init).joined(separator: ","))
             }) ?? []
@@ -773,25 +746,10 @@ actor IMAPSession {
         var flags: Set<String> = []
         var date: Date?
         var data: Data?
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "d-MMM-yyyy HH:mm:ss Z"
-        for u in r.untagged where u.count >= 3 && u[1].text?.uppercased() == "FETCH" {
-            let items = u[2].items
-            var i = 0
-            var thisUID = 0
-            var thisData: Data?
-            while i + 1 < items.count {
-                let k = items[i].text?.uppercased() ?? ""
-                switch k {
-                case "UID": thisUID = items[i + 1].int ?? 0
-                case "FLAGS": flags = Set(items[i + 1].items.compactMap { $0.text?.uppercased() })
-                case "INTERNALDATE": date = items[i + 1].text.flatMap { df.date(from: $0.trimmingCharacters(in: .whitespaces)) }
-                default: if k.hasPrefix("BODY[") { thisData = items[i + 1].data }
-                }
-                i += 2
-            }
-            if thisUID == uid || thisUID == 0, let thisData { data = thisData }
+        for (_, f) in r.fetched {
+            if f["FLAGS"] != nil { flags = f.flags }
+            if f["INTERNALDATE"] != nil { date = f.internalDate }
+            if f.uid == uid || f.uid == 0, let d = f.body { data = d }
         }
         guard let data else { throw notFound() }
         let mail = ParsedMail(data)
@@ -858,17 +816,9 @@ actor IMAPSession {
             }
             return
         }
-        for u in r.untagged where u.count >= 3 && u[1].text?.uppercased() == "FETCH" {
-            let items = u[2].items
-            var uid = 0
-            var data: Data?
-            var i = 0
-            while i + 1 < items.count {
-                let k = items[i].text?.uppercased() ?? ""
-                if k == "UID" { uid = items[i + 1].int ?? 0 } else if k.hasPrefix("BODY["), let d = items[i + 1].data { data = d }
-                i += 2
-            }
-            guard uid > 0, let data else { continue }
+        for (_, f) in r.fetched {
+            let uid = f.uid
+            guard uid > 0, let data = f.body else { continue }
             let mail = ParsedMail(data)
             let preview = Self.previewText(mail)
             guard !preview.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
@@ -888,14 +838,7 @@ actor IMAPSession {
             try await c.select(raw)
             return try await c.raw([.text("UID FETCH \(uid) (UID BODY.PEEK[])")])
         }
-        for u in r.untagged where u.count >= 3 && u[1].text?.uppercased() == "FETCH" {
-            let items = u[2].items
-            var i = 0
-            while i + 1 < items.count {
-                if items[i].text?.uppercased().hasPrefix("BODY[") == true, let d = items[i + 1].data { return d }
-                i += 2
-            }
-        }
+        for (_, f) in r.fetched { if let d = f.body { return d } }
         throw notFound()
     }
 
@@ -909,10 +852,7 @@ actor IMAPSession {
         if (body["isFlagged"] as? Bool) == true { flags = flags.replacingOccurrences(of: ")", with: " \\Flagged)") }
         var date = ""
         if let iso = body["receivedDateTime"] as? String, let d = try? Date.ISO8601FormatStyle().parse(iso) {
-            let df = DateFormatter()
-            df.locale = Locale(identifier: "en_US_POSIX")
-            df.timeZone = TimeZone(identifier: "UTC")
-            df.dateFormat = "dd-MMM-yyyy HH:mm:ss +0000"
+            let df = imapDateFormatter("dd-MMM-yyyy HH:mm:ss +0000", utc: true)
             date = "\"\(df.string(from: d))\" "
         }
         let resp = try await conn().perform { c in
@@ -926,7 +866,7 @@ actor IMAPSession {
             uid = (try? await conn().perform { c in
                 try await c.select(raw, force: true)
                 let r = try await c.raw([.text("UID SEARCH HEADER MESSAGE-ID "), imapString(mid)])
-                return r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }.flatMap { $0.dropFirst().compactMap(\.int) }.max()
+                return r.searchHits.max()
             }) ?? 0
         }
         return ["id": Self.messageID(raw, uid), "parentFolderId": Self.folderID(raw)]
@@ -1040,7 +980,7 @@ actor IMAPSession {
             newUID = try? await conn().perform { c in
                 try await c.select(destRaw, force: true)
                 let r = try await c.raw([.text("UID SEARCH HEADER MESSAGE-ID "), imapString(mid)])
-                return r.untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }.flatMap { $0.dropFirst().compactMap(\.int) }.max()
+                return r.searchHits.max()
             }
         }
         let newID = Self.messageID(destRaw, newUID ?? 0)
@@ -1287,12 +1227,11 @@ final class IMAPMeta {
 
     private let url: URL
     private var entries: [String: Entry] = [:]
-    private var dirty = false
 
     init(accountID: String) {
         let dir = AppPaths.dataDir
         url = dir.appendingPathComponent("imap-\(accountID).json")
-        if let d = try? Data(contentsOf: url), let e = try? JSONDecoder().decode([String: Entry].self, from: d) { entries = e }
+        entries = JSONFile.read(url) ?? [:]
     }
 
     func entry(_ key: String) -> Entry? { entries[key] }
@@ -1327,7 +1266,7 @@ final class IMAPMeta {
     }
 
     private func save() {
-        if let d = try? JSONEncoder().encode(entries) { try? d.write(to: url, options: .atomic) }
+        JSONFile.write(entries, to: url)
     }
 }
 
@@ -1344,8 +1283,7 @@ final class IMAPPreviewStore: @unchecked Sendable {
     init(accountID: String) {
         let dir = AppPaths.dataDir
         url = dir.appendingPathComponent("previews-\(accountID).json")
-        if let d = try? Data(contentsOf: url),
-           let e = try? JSONDecoder().decode(Stored.self, from: d) {
+        if let e: Stored = JSONFile.read(url) {
             entries = e.entries
             order = e.order.filter { e.entries[$0] != nil }
         }
@@ -1376,7 +1314,7 @@ final class IMAPPreviewStore: @unchecked Sendable {
                 saveScheduled = false
                 return Stored(entries: entries, order: order)
             }
-            if let d = try? JSONEncoder().encode(snapshot) { try? d.write(to: url, options: .atomic) }
+            JSONFile.write(snapshot, to: url)
         }
     }
 }

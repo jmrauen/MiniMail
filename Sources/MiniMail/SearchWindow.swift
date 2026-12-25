@@ -152,7 +152,6 @@ struct SearchWindow: View {
     @State private var selection: SearchHit.ID?
     @State private var paths: [String: [String: String]] = [:]
     @State private var preview: Message?
-    @State private var previewLoading = false
     @State private var token = UUID()
     @FocusState private var focused: Bool
     @AppStorage("mailFontScale") private var mailScale = 1.0

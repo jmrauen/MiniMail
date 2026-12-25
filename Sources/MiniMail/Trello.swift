@@ -17,8 +17,6 @@ enum TaskService: String, CaseIterable {
     var name: String { self == .trello ? "Trello" : "Todoist" }
     var color: Color { self == .trello ? Trello.color : Todoist.color }
     var isConfigured: Bool { self == .trello ? Trello.credentials != nil : Todoist.token != nil }
-    /// Wort für „erledigt machen“ in Knöpfen und Hinweisen.
-    var doneVerb: String { self == .trello ? "nach „Erledigt“ verschieben" : "abhaken" }
     var doneButton: String { self == .trello ? "Erledigt" : "Abhaken" }
 
     static var anyConfigured: Bool { allCases.contains { $0.isConfigured } }
@@ -42,39 +40,14 @@ enum Trello {
     static let color = Color(red: 0.0, green: 0.47, blue: 0.75)
 
     // Schlüssel und Token im Schlüsselbund
-    private static func keychain(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "MiniMail.trello",
-         kSecAttrAccount as String: account]
-    }
-
-    private static func read(_ account: String) -> String? {
-        var q = keychain(account)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
-        return s
-    }
-
-    private static func write(_ account: String, _ value: String?) {
-        SecItemDelete(keychain(account) as CFDictionary)
-        guard let v = value?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return }
-        var q = keychain(account)
-        q[kSecValueData as String] = Data(v.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(q as CFDictionary, nil)
-    }
-
     static var credentials: (key: String, token: String)? {
-        guard let k = read("key"), let t = read("token") else { return nil }
+        guard let k = Keychain.token("MiniMail.trello", "key"), let t = Keychain.token("MiniMail.trello") else { return nil }
         return (k, t)
     }
 
     static func setCredentials(key: String?, token: String?) {
-        write("key", key)
-        write("token", token)
+        Keychain.setToken(key, "MiniMail.trello", "key")
+        Keychain.setToken(token, "MiniMail.trello")
         listCache = [:]
     }
 
@@ -258,18 +231,8 @@ enum Tasks {
 extension AppModel {
     func createTrelloCard(_ r: TodoistRequest, title: String, due: Date?, listID: String) async {
         let m = r.message
-        let link = MailLink.url(mailbox: r.mailbox, messageID: m.id, internetMessageID: m.internetMessageId)
-        var desc = ["[✉️ In MiniMail öffnen](\(link))"]
-        var meta: [String] = []
-        if let f = m.from { meta.append("Von: \(f.full)") }
-        if let d = m.receivedDateTime { meta.append(d.formatted(date: .abbreviated, time: .shortened)) }
-        meta.append(label(r.mailbox))
-        desc.append(meta.joined(separator: " · "))
-        if let p = m.bodyPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
-            desc.append("> " + String(p.prefix(400)).replacingOccurrences(of: "\n", with: " "))
-        }
         do {
-            let cardID = try await Trello.createCard(list: listID, name: title, desc: desc.joined(separator: "\n\n"), due: due)
+            let cardID = try await Trello.createCard(list: listID, name: title, desc: taskDescription(r), due: due)
             let l = TodoistLink(taskID: cardID, title: title, mailboxID: r.mailbox.id, messageID: m.id,
                                 internetMessageID: m.internetMessageId, service: TaskService.trello.rawValue)
             TodoistLinks.add(l)
@@ -279,16 +242,7 @@ extension AppModel {
                     TodoistLinks.remove(taskID: cardID)
                 } catch { self?.show(error) }
             }
-            let token = UndoToken()
-            undoTokens.append(token)
-            undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-            undoManager?.setActionName("Trello-Karte")
-            let t = UndoToast(text: "Karte in Trello angelegt", token: token, undo: undo)
-            toast = t
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(8))
-                if self?.toast?.id == t.id { self?.toast = nil }
-            }
+            registerUndo("Trello-Karte", text: "Karte in Trello angelegt", undo: undo)
         } catch { show(error) }
     }
 

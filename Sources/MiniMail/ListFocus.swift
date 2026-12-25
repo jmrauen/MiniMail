@@ -91,24 +91,6 @@ struct MessageListFocusKeeper: NSViewRepresentable {
             return false
         }
 
-        /// Die Tabelle der Nachrichtenliste: die Tabelle, deren Scrollbereich die
-        /// Mitte dieses (als Hintergrund der Liste eingehängten) Views enthält.
-        private func messageTable() -> NSTableView? {
-            guard let window, let content = window.contentView else { return nil }
-            let center = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
-            var found: NSTableView?
-            func walk(_ v: NSView) {
-                if found != nil { return }
-                if let t = v as? NSTableView, let sv = t.enclosingScrollView,
-                   sv.convert(sv.bounds, to: nil).contains(center) {
-                    found = t; return
-                }
-                v.subviews.forEach(walk)
-            }
-            walk(content)
-            return found
-        }
-
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
             if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
@@ -188,20 +170,25 @@ struct ListRowHeightRefresher: NSViewRepresentable {
 
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-        private func messageTable() -> NSTableView? {
-            guard let window, let content = window.contentView else { return nil }
-            let center = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
-            var found: NSTableView?
-            func walk(_ v: NSView) {
-                if found != nil { return }
-                if let t = v as? NSTableView, let sv = t.enclosingScrollView,
-                   sv.convert(sv.bounds, to: nil).contains(center) {
-                    found = t; return
-                }
-                v.subviews.forEach(walk)
+    }
+}
+
+private extension NSView {
+    /// Die Tabelle der Nachrichtenliste: die Tabelle, deren Scrollbereich die
+    /// Mitte dieses (als Hintergrund der Liste eingehängten) Views enthält.
+    func messageTable() -> NSTableView? {
+        guard let window, let content = window.contentView else { return nil }
+        let center = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
+        var found: NSTableView?
+        func walk(_ v: NSView) {
+            if found != nil { return }
+            if let t = v as? NSTableView, let sv = t.enclosingScrollView,
+               sv.convert(sv.bounds, to: nil).contains(center) {
+                found = t; return
             }
-            walk(content)
-            return found
+            v.subviews.forEach(walk)
         }
+        walk(content)
+        return found
     }
 }

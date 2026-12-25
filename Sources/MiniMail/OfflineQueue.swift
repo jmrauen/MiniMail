@@ -13,14 +13,11 @@ struct OfflineMove: Codable, Hashable {
 enum OfflineQueue {
     private static var url: URL { AppPaths.file("offline-moves.json") }
 
-    static func load() -> [OfflineMove] {
-        guard let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([OfflineMove].self, from: d)) ?? []
-    }
+    static func load() -> [OfflineMove] { JSONFile.read(url) ?? [] }
 
     static func save(_ list: [OfflineMove]) {
         if list.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) }
+        JSONFile.write(list, to: url)
     }
 
     /// IDs, die nicht mehr im Posteingang angezeigt werden sollen.

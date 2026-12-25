@@ -201,6 +201,43 @@ struct IMAPResponse {
     var untagged: [[IV]] = []
     var untaggedText: [String] = []
     var tagged = ""
+
+    /// Trefferliste eines SEARCH-Befehls.
+    var searchHits: [Int] {
+        untagged.filter { $0.first?.text?.uppercased() == "SEARCH" }.flatMap { $0.dropFirst().compactMap(\.int) }
+    }
+
+    /// FETCH-Antworten: Nummer und Werte je Mail (Name in Großbuchstaben, z. B. „UID“).
+    var fetched: [(seq: Int, items: [String: IV])] {
+        untagged.filter { $0.count >= 3 && $0[1].text?.uppercased() == "FETCH" }.map { u in
+            let l = u[2].items
+            var items: [String: IV] = [:]
+            for i in stride(from: 0, to: l.count - 1, by: 2) { items[l[i].text?.uppercased() ?? ""] = l[i + 1] }
+            return (u[0].int ?? 0, items)
+        }
+    }
+}
+
+extension [String: IV] {
+    var uid: Int { self["UID"]?.int ?? 0 }
+    var flags: Set<String> { Set((self["FLAGS"]?.items ?? []).compactMap { $0.text?.uppercased() }) }
+    /// Inhalt aus BODY[…], egal welcher Ausschnitt angefragt war.
+    var body: Data? { first { $0.key.hasPrefix("BODY[") }?.value.data }
+    var internalDate: Date? {
+        self["INTERNALDATE"]?.text.flatMap { internalDateFormatter.date(from: $0.trimmingCharacters(in: .whitespaces)) }
+    }
+}
+
+/// Eingangsdatum des Servers; enthält immer eine Zeitzone, darf also gemerkt werden (Anlegen ist teuer).
+private let internalDateFormatter = imapDateFormatter("d-MMM-yyyy HH:mm:ss Z")
+
+/// Englisches Datumsformat für IMAP und Mail-Header.
+func imapDateFormatter(_ format: String, utc: Bool = false) -> DateFormatter {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    if utc { f.timeZone = TimeZone(identifier: "UTC") }
+    f.dateFormat = format
+    return f
 }
 
 enum IMAPPart {
@@ -403,8 +440,6 @@ actor IMAPConnection {
         return exists
     }
 
-    func unselectIfNeeded(_ mailbox: String) { if selected == mailbox { selected = nil } }
-
     var selectedMailbox: String? { selected }
 
     var hasMove: Bool { caps.contains("MOVE") }
@@ -413,101 +448,96 @@ actor IMAPConnection {
 
 // MARK: SMTP
 
-enum SMTPClient {
-    static func send(account: IMAPAccount, password: String, from: String, recipients: [String], data: Data) async throws {
-        let s = MailStream(host: account.smtpHost, port: account.smtpPort, tls: account.smtpSecurity == .tls, timeout: 120)
-        defer { s.close() }
+/// Ein SMTP-Gespräch: Zeilen senden, Antworten lesen, begrüßen und anmelden.
+private struct SMTPConnection {
+    static let loginLabel = "Anmeldung"
+    let stream: MailStream
 
-        func reply() async throws -> (Int, [String]) {
-            var lines: [String] = []
-            while true {
-                let l = String(decoding: try await s.readLine(), as: UTF8.self)
-                lines.append(l)
-                if l.count < 4 || l[l.index(l.startIndex, offsetBy: 3)] != "-" {
-                    return (Int(l.prefix(3)) ?? 0, lines)
-                }
-            }
+    func reply() async throws -> (Int, [String]) {
+        var lines: [String] = []
+        while true {
+            let l = String(decoding: try await stream.readLine(), as: UTF8.self)
+            lines.append(l)
+            if l.count < 4 || l[l.index(l.startIndex, offsetBy: 3)] != "-" { return (Int(l.prefix(3)) ?? 0, lines) }
         }
-        @discardableResult
-        func cmd(_ c: String, expect: ClosedRange<Int> = 200...399, shown: String? = nil) async throws -> [String] {
-            try await s.write(c + "\r\n")
-            let (code, lines) = try await reply()
-            guard expect.contains(code) else {
-                throw MailServerError(message: "SMTP \(shown ?? c.components(separatedBy: " ").first ?? c): \(lines.joined(separator: " "))")
-            }
-            return lines
-        }
+    }
 
+    @discardableResult
+    func cmd(_ c: String, expect: ClosedRange<Int> = 200...399, shown: String? = nil) async throws -> [String] {
+        try await stream.write(c + "\r\n")
+        let (code, lines) = try await reply()
+        guard expect.contains(code) else {
+            throw MailServerError(message: "SMTP \(shown ?? c.components(separatedBy: " ").first ?? c): \(lines.joined(separator: " "))")
+        }
+        return lines
+    }
+
+    /// Begrüßung und STARTTLS; liefert die angebotenen Anmeldeverfahren.
+    func open(_ account: IMAPAccount) async throws -> String {
         let (code, greet) = try await reply()
         guard code == 220 else { throw MailServerError(message: "SMTP: \(greet.joined(separator: " "))") }
         var ehlo = try await cmd("EHLO minimail.local")
         if account.smtpSecurity == .starttls {
             try await cmd("STARTTLS")
-            s.startTLS()
+            stream.startTLS()
             ehlo = try await cmd("EHLO minimail.local")
         }
-        let auth = ehlo.first { $0.uppercased().dropFirst(4).hasPrefix("AUTH") }?.uppercased() ?? ""
+        return ehlo.first { $0.uppercased().dropFirst(4).hasPrefix("AUTH") }?.uppercased() ?? ""
+    }
+
+    /// Fehler des Servers kommen ohne Vorsatz („535 …“) als `MailServerError`.
+    func login(_ account: IMAPAccount, _ password: String, auth: String) async throws {
         do {
             if auth.contains("PLAIN") || auth.isEmpty {
                 let token = Data("\u{0}\(account.username)\u{0}\(password)".utf8).base64EncodedString()
-                try await cmd("AUTH PLAIN \(token)", shown: "Anmeldung")
+                try await cmd("AUTH PLAIN \(token)", expect: 200...299, shown: Self.loginLabel)
             } else {
-                try await cmd("AUTH LOGIN", shown: "Anmeldung")
-                try await cmd(Data(account.username.utf8).base64EncodedString(), shown: "Anmeldung")
-                try await cmd(Data(password.utf8).base64EncodedString(), shown: "Anmeldung")
+                try await cmd("AUTH LOGIN", shown: Self.loginLabel)
+                try await cmd(Data(account.username.utf8).base64EncodedString(), shown: Self.loginLabel)
+                try await cmd(Data(password.utf8).base64EncodedString(), expect: 200...299, shown: Self.loginLabel)
             }
         } catch let e as MailServerError {
-            let le = IMAPLoginError(accountID: account.id, email: account.email, missing: false,
-                                    detail: String(e.message.replacingOccurrences(of: "SMTP Anmeldung: ", with: "")))
+            throw MailServerError(message: e.message.replacingOccurrences(of: "SMTP \(Self.loginLabel): ", with: ""))
+        }
+    }
+}
+
+enum SMTPClient {
+    private static func connection(_ a: IMAPAccount, timeout: TimeInterval) -> SMTPConnection {
+        SMTPConnection(stream: MailStream(host: a.smtpHost, port: a.smtpPort, tls: a.smtpSecurity == .tls, timeout: timeout))
+    }
+
+    static func send(account: IMAPAccount, password: String, from: String, recipients: [String], data: Data) async throws {
+        let c = connection(account, timeout: 120)
+        defer { c.stream.close() }
+        let auth = try await c.open(account)
+        do { try await c.login(account, password, auth: auth) } catch let e as MailServerError {
+            let le = IMAPLoginError(accountID: account.id, email: account.email, missing: false, detail: e.message)
             le.post()
             throw le
         }
-        try await cmd("MAIL FROM:<\(from)>")
-        for r in recipients { try await cmd("RCPT TO:<\(r)>") }
-        try await cmd("DATA")
+        try await c.cmd("MAIL FROM:<\(from)>")
+        for r in recipients { try await c.cmd("RCPT TO:<\(r)>") }
+        try await c.cmd("DATA")
         // Zeilenenden normalisieren und Punkte am Zeilenanfang verdoppeln.
         var text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
         text = text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.hasPrefix(".") ? "." + $0 : String($0) }
             .joined(separator: "\r\n")
-        try await s.write(text + "\r\n.\r\n")
-        let (dc, dl) = try await reply()
+        try await c.stream.write(text + "\r\n.\r\n")
+        let (dc, dl) = try await c.reply()
         guard (200..<300).contains(dc) else { throw MailServerError(message: "SMTP: \(dl.joined(separator: " "))") }
-        try? await s.write("QUIT\r\n")
+        try? await c.stream.write("QUIT\r\n")
     }
 
     /// Prüft nur die Anmeldung.
     static func test(account: IMAPAccount, password: String) async throws {
-        let s = MailStream(host: account.smtpHost, port: account.smtpPort, tls: account.smtpSecurity == .tls, timeout: 30)
-        defer { s.close() }
-        func reply() async throws -> (Int, [String]) {
-            var lines: [String] = []
-            while true {
-                let l = String(decoding: try await s.readLine(), as: UTF8.self)
-                lines.append(l)
-                if l.count < 4 || l[l.index(l.startIndex, offsetBy: 3)] != "-" { return (Int(l.prefix(3)) ?? 0, lines) }
-            }
+        let c = connection(account, timeout: 30)
+        defer { c.stream.close() }
+        let auth = try await c.open(account)
+        do { try await c.login(account, password, auth: auth) } catch let e as MailServerError {
+            throw MailServerError(message: "SMTP-Anmeldung fehlgeschlagen: \(e.message)")
         }
-        func cmd(_ c: String) async throws -> (Int, [String]) { try await s.write(c + "\r\n"); return try await reply() }
-        _ = try await reply()
-        var (_, ehlo) = try await cmd("EHLO minimail.local")
-        if account.smtpSecurity == .starttls {
-            _ = try await cmd("STARTTLS")
-            s.startTLS()
-            ehlo = try await cmd("EHLO minimail.local").1
-        }
-        let auth = ehlo.first { $0.uppercased().dropFirst(4).hasPrefix("AUTH") }?.uppercased() ?? ""
-        let (code, lines): (Int, [String])
-        if auth.contains("PLAIN") || auth.isEmpty {
-            (code, lines) = try await cmd("AUTH PLAIN " + Data("\u{0}\(account.username)\u{0}\(password)".utf8).base64EncodedString())
-        } else {
-            _ = try await cmd("AUTH LOGIN")
-            _ = try await cmd(Data(account.username.utf8).base64EncodedString())
-            (code, lines) = try await cmd(Data(password.utf8).base64EncodedString())
-        }
-        guard (200..<300).contains(code) else {
-            throw MailServerError(message: "SMTP-Anmeldung fehlgeschlagen: \(lines.joined(separator: " "))")
-        }
-        _ = try? await cmd("QUIT")
+        _ = try? await c.cmd("QUIT")
     }
 }

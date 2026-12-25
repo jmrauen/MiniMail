@@ -100,15 +100,6 @@ struct Signature: Codable, Equatable {
         return hasImage ? html : nil
     }
 
-    /// Bild aus der Zwischenablage (Screenshot, kopiertes Bild aus Browser/Word/Outlook).
-    static func dataURIFromPasteboard() -> String? {
-        let pb = NSPasteboard.general
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingContentsConformToTypes: ["public.image"]]) as? [URL],
-           let u = urls.first, let uri = dataURI(from: u) { return uri }
-        guard let img = NSImage(pasteboard: pb) else { return nil }
-        return dataURI(from: img)
-    }
-
     /// Wandelt ein Bild in PNG um und verkleinert es auf höchstens 1200 px Breite.
     static func dataURI(from img: NSImage) -> String? {
         guard let tiff = img.tiffRepresentation, var rep = NSBitmapImageRep(data: tiff) else { return nil }

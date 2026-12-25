@@ -26,32 +26,8 @@ enum Todoist {
     }
 
     // Token im Schlüsselbund
-    private static var keychain: [String: Any] {
-        return [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "MiniMail.todoist",
-            kSecAttrAccount as String: "token",
-        ]
-    }
-
-    static var token: String? {
-        var q = keychain
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
-        return s
-    }
-
-    static func setToken(_ t: String?) {
-        SecItemDelete(keychain as CFDictionary)
-        guard let t = t?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
-        var q = keychain
-        q[kSecValueData as String] = Data(t.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(q as CFDictionary, nil)
-    }
+    static var token: String? { Keychain.token("MiniMail.todoist") }
+    static func setToken(_ t: String?) { Keychain.setToken(t, "MiniMail.todoist") }
 
     fileprivate static func request(_ method: String, _ path: String, json: [String: Any]? = nil,
                                 token explicit: String? = nil) async throws -> Data {
@@ -267,7 +243,8 @@ extension AppModel {
         } catch { show(error) }
     }
 
-    func createTodoistTask(_ r: TodoistRequest, title: String, due: String, projectID: String?, priority: Int) async {
+    /// Beschreibung einer neuen Aufgabe oder Karte: Link zur Mail, Eckdaten und Anfang des Textes.
+    func taskDescription(_ r: TodoistRequest) -> String {
         let m = r.message
         let link = MailLink.url(mailbox: r.mailbox, messageID: m.id, internetMessageID: m.internetMessageId)
         var desc = ["[✉️ In MiniMail öffnen](\(link))"]
@@ -279,9 +256,14 @@ extension AppModel {
         if let p = m.bodyPreview?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
             desc.append("> " + String(p.prefix(400)).replacingOccurrences(of: "\n", with: " "))
         }
+        return desc.joined(separator: "\n\n")
+    }
+
+    func createTodoistTask(_ r: TodoistRequest, title: String, due: String, projectID: String?, priority: Int) async {
+        let m = r.message
         do {
             let taskID = try await Todoist.createTask(
-                content: title, description: desc.joined(separator: "\n\n"),
+                content: title, description: taskDescription(r),
                 projectID: projectID, due: due, priority: priority)
             let link = TodoistLink(taskID: taskID, title: title, mailboxID: r.mailbox.id,
                                    messageID: m.id, internetMessageID: m.internetMessageId)
@@ -292,16 +274,7 @@ extension AppModel {
                     TodoistLinks.remove(taskID: taskID)
                 } catch { self?.show(error) }
             }
-            let token = UndoToken()
-            undoTokens.append(token)
-            undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-            undoManager?.setActionName("Todoist-Aufgabe")
-            let t = UndoToast(text: "Aufgabe in Todoist angelegt", token: token, undo: undo)
-            toast = t
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(8))
-                if self?.toast?.id == t.id { self?.toast = nil }
-            }
+            registerUndo("Todoist-Aufgabe", text: "Aufgabe in Todoist angelegt", undo: undo)
         } catch {
             show(error)
         }
@@ -609,20 +582,14 @@ struct TodoistLink: Codable, Hashable {
 
 /// Merkt sich lokal, welche Mail zu welcher Todoist-Aufgabe gehört (`todoist-links.json`).
 enum TodoistLinks {
-    private static var url: URL {
-        let dir = AppPaths.dataDir
-        return dir.appendingPathComponent("todoist-links.json")
-    }
+    private static let url = AppPaths.file("todoist-links.json")
 
-    @MainActor private(set) static var all: [TodoistLink] = {
-        guard let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([TodoistLink].self, from: d)) ?? []
-    }()
+    @MainActor private(set) static var all: [TodoistLink] = JSONFile.read(url) ?? []
 
     @MainActor static var onChange: (() -> Void)?
 
     @MainActor private static func save() {
-        if let d = try? JSONEncoder().encode(all) { try? d.write(to: url, options: .atomic) }
+        JSONFile.write(all, to: url)
         onChange?()
     }
 
@@ -749,12 +716,7 @@ extension AppModel {
                 do { try await Tasks.reopen(d.link, info: d.info); TodoistLinks.add(d.link) } catch { self?.show(error) }
             }
         }
-        let t = UndoToast(text: text, token: UndoToken(), undo: undo)
-        toast = t
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.toast?.id == t.id { self?.toast = nil }
-        }
+        showUndoToast(UndoToast(text: text, token: UndoToken(), undo: undo))
     }
 }
 

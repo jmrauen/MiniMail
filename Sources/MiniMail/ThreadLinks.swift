@@ -6,15 +6,9 @@ import SwiftUI
 enum ThreadLinks {
     private static let url = AppPaths.file("thread-links.json")
 
-    static var links: [String: String] = {
-        guard let d = try? Data(contentsOf: url),
-              let v = try? JSONDecoder().decode([String: String].self, from: d) else { return [:] }
-        return v
-    }()
+    static var links: [String: String] = JSONFile.read(url) ?? [:]
 
-    static func save() {
-        if let d = try? JSONEncoder().encode(links) { try? d.write(to: url, options: .atomic) }
-    }
+    static func save() { JSONFile.write(links, to: url) }
 
     static func key(_ mb: String, _ cid: String) -> String { mb + "|" + cid }
 }
@@ -100,16 +94,7 @@ extension AppModel {
             self?.threadLinksVersion += 1
             self?.refreshOpenThread()
         }
-        let token = UndoToken()
-        undoTokens.append(token)
-        undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-        undoManager?.setActionName("Verlauf ändern")
-        let t = UndoToast(text: text, token: token, undo: undo)
-        toast = t
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.toast?.id == t.id { self?.toast = nil }
-        }
+        registerUndo("Verlauf ändern", text: text, undo: undo)
     }
 
     /// Verlaufsansicht der geöffneten Mail neu laden (Zwischenspeicher enthält den alten Verlauf).

@@ -198,29 +198,46 @@ extension Data {
 }
 
 enum Keychain {
-    private static var base: [String: Any] {
-        return [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "MiniMail.tokens",
-            kSecAttrAccount as String: "default",
-        ]
+    private static func query(_ service: String, _ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
     }
 
-    static func load() -> TokenSet? {
-        var q = base
+    static func data(_ service: String, _ account: String) -> Data? {
+        var q = query(service, account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(TokenSet.self, from: d)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
+        return out as? Data
     }
 
-    static func save(_ t: TokenSet?) {
-        SecItemDelete(base as CFDictionary)
-        guard let t, let d = try? JSONEncoder().encode(t) else { return }
-        var q = base
+    /// Ersetzt den Eintrag; nil löscht ihn.
+    static func set(_ d: Data?, _ service: String, _ account: String) {
+        SecItemDelete(query(service, account) as CFDictionary)
+        guard let d else { return }
+        var q = query(service, account)
         q[kSecValueData as String] = d
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(q as CFDictionary, nil)
+    }
+
+    /// API-Token als Text; leer gilt als nicht vorhanden.
+    static func token(_ service: String, _ account: String = "token") -> String? {
+        data(service, account).flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    static func setToken(_ s: String?, _ service: String, _ account: String = "token") {
+        let t = s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        set(t.isEmpty ? nil : Data(t.utf8), service, account)
+    }
+
+    static func load() -> TokenSet? {
+        data("MiniMail.tokens", "default").flatMap { try? JSONDecoder().decode(TokenSet.self, from: $0) }
+    }
+
+    static func save(_ t: TokenSet?) {
+        set(t.flatMap { try? JSONEncoder().encode($0) }, "MiniMail.tokens", "default")
     }
 }

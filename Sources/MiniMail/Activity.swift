@@ -61,7 +61,7 @@ final class ActivityLog {
     }()
 
     private init() {
-        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+        if let s: Stored = JSONFile.read(url) {
             days = s.days
             arrivals = s.arrivals
             names = s.names
@@ -166,7 +166,7 @@ final class ActivityLog {
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+            JSONFile.write(s, to: url)
         }
     }
 

@@ -14,11 +14,7 @@ enum SenderFolders {
     static let staleAfter: TimeInterval = 7 * 24 * 3600
     private static let url = AppPaths.file("sender-folders.json")
 
-    static var entries: [String: Entry] = {
-        guard let d = try? Data(contentsOf: url),
-              let v = try? JSONDecoder().decode([String: Entry].self, from: d) else { return [:] }
-        return v
-    }()
+    static var entries: [String: Entry] = JSONFile.read(url) ?? [:]
 
     private static var saveTask: Task<Void, Never>?
 
@@ -32,7 +28,7 @@ enum SenderFolders {
             // Sehr alte Einträge (> 90 Tage) nicht ewig mitschleppen.
             let cutoff = Date.now.addingTimeInterval(-90 * 24 * 3600)
             let kept = snapshot.filter { $0.value.date > cutoff }
-            if let d = try? JSONEncoder().encode(kept) { try? d.write(to: url, options: .atomic) }
+            JSONFile.write(kept, to: url)
         }
     }
 }

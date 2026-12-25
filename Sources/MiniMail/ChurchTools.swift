@@ -63,32 +63,8 @@ enum ChurchTools {
     }
 
     // Token im Schlüsselbund
-    private static var keychain: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "MiniMail.churchtools",
-            kSecAttrAccount as String: "token",
-        ]
-    }
-
-    static var token: String? {
-        var q = keychain
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
-        return s
-    }
-
-    static func setToken(_ t: String?) {
-        SecItemDelete(keychain as CFDictionary)
-        guard let t = t?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
-        var q = keychain
-        q[kSecValueData as String] = Data(t.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(q as CFDictionary, nil)
-    }
+    static var token: String? { Keychain.token("MiniMail.churchtools") }
+    static func setToken(_ t: String?) { Keychain.setToken(t, "MiniMail.churchtools") }
 
     private static func get(_ path: String, query: [(String, String)] = [], token explicit: String? = nil) async throws -> Data {
         guard let token = explicit ?? token else {
@@ -232,7 +208,7 @@ final class ChurchToolsCache {
     private static var imageDir: URL { dir.appendingPathComponent("images", isDirectory: true) }
 
     private init() {
-        if let d = try? Data(contentsOf: Self.fileURL), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+        if let s: Stored = JSONFile.read(Self.fileURL) {
             // Ältere „nicht gefunden“-Einträge entstanden ohne Namenssuche: neu prüfen.
             let recheck = !UserDefaults.standard.bool(forKey: "ctNameSearch")
             UserDefaults.standard.set(true, forKey: "ctNameSearch")
@@ -306,7 +282,7 @@ final class ChurchToolsCache {
             for (k, p) in self.persons { if let f = self.fetched[k] { entries[k] = .init(person: p, fetched: f) } }
             let s = Stored(persons: entries, statusNames: self.statusNames)
             try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.fileURL, options: .atomic) }
+            JSONFile.write(s, to: Self.fileURL)
         }
     }
 

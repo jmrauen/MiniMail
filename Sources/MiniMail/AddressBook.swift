@@ -43,12 +43,10 @@ final class AddressBook {
     private static var removedURL: URL { AppPaths.dataDir.appendingPathComponent("addressbook-removed.json") }
 
     init() {
-        if let d = try? Data(contentsOf: Self.removedURL), let r = try? JSONDecoder().decode([String].self, from: d) {
+        if let r: [String] = JSONFile.read(Self.removedURL) {
             removed = Set(r)
         }
-        if let d = try? Data(contentsOf: Self.fileURL),
-           let list = try? JSONDecoder().decode([Contact].self, from: d)
-        {
+        if let list: [Contact] = JSONFile.read(Self.fileURL) {
             contacts = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             // Bereits gespeicherte automatische Absender entfernen. Neue kommen gar nicht erst hinein,
             // daher nur nötig, bis ein Durchlauf mit den aktuellen Regeln nichts mehr findet.
@@ -203,7 +201,7 @@ final class AddressBook {
     }
 
     private func saveRemoved() {
-        if let d = try? JSONEncoder().encode(Array(removed).sorted()) { try? d.write(to: Self.removedURL, options: .atomic) }
+        JSONFile.write(Array(removed).sorted(), to: Self.removedURL)
     }
 
     /// Speichert höchstens alle 2 Sekunden (nicht verschieben, sonst wird beim Einlesen nie gespeichert).
@@ -216,7 +214,7 @@ final class AddressBook {
             let snapshot = Array(self.contacts.values)
             let url = Self.fileURL
             Task.detached(priority: .utility) {
-                if let d = try? JSONEncoder().encode(snapshot) { try? d.write(to: url, options: .atomic) }
+                JSONFile.write(snapshot, to: url)
             }
         }
     }

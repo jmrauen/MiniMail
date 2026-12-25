@@ -27,3 +27,14 @@ enum AppPaths {
 
     static func file(_ name: String) -> URL { dataDir.appendingPathComponent(name) }
 }
+
+/// Kleine JSON-Dateien im Datenordner. Fehlt die Datei oder passt sie nicht, liefert `read` nil.
+enum JSONFile {
+    static func read<T: Decodable>(_ url: URL) -> T? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    static func write<T: Encodable>(_ v: T, to url: URL) {
+        if let d = try? JSONEncoder().encode(v) { try? d.write(to: url, options: .atomic) }
+    }
+}

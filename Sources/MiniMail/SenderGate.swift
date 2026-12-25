@@ -49,7 +49,7 @@ final class SenderGateStore {
             since = .now
             UserDefaults.standard.set(since, forKey: "senderGateSince")
         }
-        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+        if let s: Stored = JSONFile.read(url) {
             trusted = s.trusted
             blocked = s.blocked
             admitted = s.admitted
@@ -127,7 +127,7 @@ final class SenderGateStore {
         let s = Stored(trusted: trusted, blocked: blocked, admitted: admitted, rejected: rejected)
         let url = url
         Task.detached(priority: .utility) {
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+            JSONFile.write(s, to: url)
         }
     }
 }
@@ -252,16 +252,7 @@ extension AppModel {
                 }
                 await self.loadMessages()
             }
-            let token = UndoToken()
-            self.undoTokens.append(token)
-            self.undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-            self.undoManager?.setActionName("Aussortieren")
-            let t = UndoToast(text: "\(q.name) aussortiert", token: token, undo: undo)
-            self.toast = t
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(8))
-                if self?.toast?.id == t.id { self?.toast = nil }
-            }
+            self.registerUndo("Aussortieren", text: "\(q.name) aussortiert", undo: undo)
         }
     }
 

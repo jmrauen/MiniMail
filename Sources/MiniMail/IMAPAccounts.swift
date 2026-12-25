@@ -182,28 +182,12 @@ enum IMAPAccountStore {
 
     // MARK: Passwort im Schlüsselbund
 
-    private static func query(_ id: String) -> [String: Any] {
-        return [kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "MiniMail.imap",
-                kSecAttrAccount as String: id]
-    }
-
     static func password(_ id: String) -> String? {
-        var q = query(id)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        Keychain.data("MiniMail.imap", id).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     static func setPassword(_ pw: String?, for id: String) {
-        SecItemDelete(query(id) as CFDictionary)
-        guard let pw, !pw.isEmpty else { return }
-        var q = query(id)
-        q[kSecValueData as String] = Data(pw.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(q as CFDictionary, nil)
+        Keychain.set(pw.flatMap { $0.isEmpty ? nil : Data($0.utf8) }, "MiniMail.imap", id)
     }
 }
 

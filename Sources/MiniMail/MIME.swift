@@ -518,9 +518,7 @@ struct MIMEBuilder {
         if !to.isEmpty { head.append("To: \(to.map(MIMEAddress.format).joined(separator: ",\r\n "))") }
         if !cc.isEmpty { head.append("Cc: \(cc.map(MIMEAddress.format).joined(separator: ",\r\n "))") }
         head.append("Subject: \(MIMEText.encodeWord(subject))")
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+        let df = imapDateFormatter("EEE, dd MMM yyyy HH:mm:ss Z")
         head.append("Date: \(df.string(from: date))")
         head.append("Message-ID: \(messageID)")
         if let r = inReplyTo { head.append("In-Reply-To: \(r)") }

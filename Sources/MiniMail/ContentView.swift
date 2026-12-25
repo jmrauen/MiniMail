@@ -952,15 +952,6 @@ struct MessageDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Empfänger als Tags (blau mit Bild = in ChurchTools).
-    private func recipientChips(_ list: [Recipient]) -> some View {
-        FlowLayout(spacing: 6, lineSpacing: 6) {
-            ForEach(Array(list.enumerated()), id: \.offset) { _, r in
-                RecipientChip(entry: r.full, book: model.addressBook, roomy: true)
-            }
-        }
-    }
-
     /// Kapsel; `filled: false`, wenn der Hintergrund vom Knopfstil (HoverChipStyle) kommt.
     private func chip(_ text: String, icon: String, tint: Color, filled: Bool = true) -> some View {
         Label(text, systemImage: icon)

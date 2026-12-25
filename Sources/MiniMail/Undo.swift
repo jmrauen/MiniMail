@@ -20,6 +20,25 @@ extension AppModel {
         return folderPathCache[mb.id]?.first { $0.id == id }?.name ?? ""
     }
 
+    /// Trägt eine Aktion für ⌘Z ein und zeigt den Hinweis mit „Rückgängig“.
+    func registerUndo(_ action: String, text: String, undo: @escaping () async -> Void) {
+        let token = UndoToken()
+        undoTokens.append(token)
+        if undoTokens.count > 50 { undoTokens.removeFirst(undoTokens.count - 50) }
+        undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
+        undoManager?.setActionName(action)
+        showUndoToast(UndoToast(text: text, token: token, undo: undo))
+    }
+
+    /// Hinweis acht Sekunden lang zeigen.
+    func showUndoToast(_ t: UndoToast) {
+        toast = t
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if self?.toast?.id == t.id { self?.toast = nil }
+        }
+    }
+
     /// Merkt sich eine Verschiebung für ⌘Z und zeigt einen Hinweis mit „Rückgängig“.
     func registerMoveUndo(mailbox mb: Mailbox, movedID: String, backTo folderID: String, dest: String,
                           destFolderID: String?, label: String? = nil) {
@@ -38,18 +57,7 @@ extension AppModel {
         let undo: () async -> Void = { [weak self] in
             await self?.moveBack(movedID, in: mb, to: folderID)
         }
-        let token = UndoToken()
-        undoTokens.append(token)
-        if undoTokens.count > 50 { undoTokens.removeFirst(undoTokens.count - 50) }
-        undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-        undoManager?.setActionName(action)
-
-        let t = UndoToast(text: text, token: token, undo: undo)
-        toast = t
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.toast?.id == t.id { self?.toast = nil }
-        }
+        registerUndo(action, text: text, undo: undo)
     }
 
     /// Ein Rückgängig für mehrere verschobene Mails.
@@ -64,17 +72,7 @@ extension AppModel {
         let undo: () async -> Void = { [weak self] in
             for i in items { await self?.moveBack(i.id, in: i.mb, to: i.back) }
         }
-        let token = UndoToken()
-        undoTokens.append(token)
-        if undoTokens.count > 50 { undoTokens.removeFirst(undoTokens.count - 50) }
-        undoManager?.registerUndo(withTarget: token) { _ in Task { @MainActor in await undo() } }
-        undoManager?.setActionName(action)
-        let t = UndoToast(text: text, token: token, undo: undo)
-        toast = t
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.toast?.id == t.id { self?.toast = nil }
-        }
+        registerUndo(action, text: text, undo: undo)
     }
 
     /// Über den Hinweis rückgängig machen und den passenden ⌘Z-Eintrag entfernen.
