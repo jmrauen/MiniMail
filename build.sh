@@ -24,6 +24,9 @@ SDKV="$(xcrun --sdk macosx --show-sdk-version)"
 xcrun vtool -set-build-version macos 14.0 "$SDKV" -replace \
   -output "$APP/Contents/MacOS/MiniMail" "$APP/Contents/MacOS/MiniMail"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Installationsskript für Diktieren/Vorlesen, aufrufbar aus den Einstellungen.
+cp "Distribution/Zusatzfunktionen installieren.command" "$APP/Contents/Resources/"
+chmod +x "$APP/Contents/Resources/Zusatzfunktionen installieren.command"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -119,6 +119,8 @@ Er nutzt die Microsoft Graph API, braucht keine externen Bibliotheken und unters
 
 ## Einmalig: App in Entra ID registrieren
 
+Dieselbe Anleitung steht in der App (`SetupGuides.swift`): Anmeldefenster, Einstellungen → Konten oder Menü „Fenster“.
+
 1. <https://entra.microsoft.com> → **Anwendungen → App-Registrierungen → Neue Registrierung**
    - Name: `MiniMail`
    - Kontotyp: *Nur Konten in diesem Organisationsverzeichnis*

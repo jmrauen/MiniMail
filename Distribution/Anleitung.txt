@@ -2,10 +2,13 @@ MiniMail installieren
 
 1. „MiniMail“ auf „Programme“ ziehen.
 2. MiniMail aus dem Programme-Ordner starten und mit dem Microsoft-365-Konto anmelden.
+   Beim ersten Start fragt MiniMail nach Client-ID und Mandant. Woher die kommen, erklärt im
+   Anmeldefenster „Anleitung: MiniMail bei Microsoft registrieren …“ (einmal je Organisation nötig).
    IMAP-Konten (Gmail, GMX, web.de …) unter Einstellungen → Konten → + hinzufügen.
 
 Zusatzfunktionen (freiwillig)
-Doppelklick auf „Zusatzfunktionen installieren.command“. Das Skript fragt einzeln nach:
+Doppelklick auf „Zusatzfunktionen installieren.command“ oder in MiniMail unter
+Einstellungen → KI & Sprache auf „Im Terminal installieren …“. Das Skript fragt einzeln nach:
   • Diktieren (Whisper, lokal): Homebrew, whisper-cpp und ein Sprachmodell (ca. 1,6 GB)
   • Vorlesen (Piper, lokal): piper-tts und die Stimmen Thorsten und Kerstin
   • KI-Entwurf und Prüfen: Claude Code. Dafür braucht man ein eigenes Claude-Konto

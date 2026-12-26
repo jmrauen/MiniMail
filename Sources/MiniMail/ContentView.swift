@@ -185,6 +185,8 @@ struct LoginView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(clientID.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+
+            MicrosoftSetupButton().buttonStyle(.link)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

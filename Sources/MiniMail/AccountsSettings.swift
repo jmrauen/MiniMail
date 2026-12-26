@@ -222,6 +222,7 @@ struct MailboxSettingsDetail: View {
                             .disabled(clientID.trimmingCharacters(in: .whitespaces).isEmpty || signingIn)
                         }
                     }
+                    MicrosoftSetupButton()
                     DisclosureGroup("Erweitert: App-Registrierung") {
                         TextField("Client-ID", text: $clientID)
                         TextField("Mandant", text: $tenant, prompt: Text("organizations"))

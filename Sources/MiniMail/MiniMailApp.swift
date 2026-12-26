@@ -32,6 +32,11 @@ struct MiniMailApp: App {
         }
         .defaultSize(width: 720, height: 520)
 
+        Window("Microsoft 365 einrichten", id: MicrosoftSetupGuide.windowID) {
+            MicrosoftSetupGuide()
+        }
+        .defaultSize(width: 620, height: 760)
+
         Settings {
             SettingsView(model: model)
         }

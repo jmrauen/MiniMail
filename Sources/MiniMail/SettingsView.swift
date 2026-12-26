@@ -6,10 +6,6 @@ struct SettingsView: View {
     @AppStorage("mailFontScale") private var mailScale = 1.0
     @AppStorage("aiModel") private var aiModel = "sonnet"
     @AppStorage("aiProfile") private var aiProfile = ""
-    @AppStorage("dictationEngine") private var dictationEngine = "whisper"
-    @AppStorage("readerVoice") private var readerVoice = "de_DE-thorsten-high"
-    @AppStorage("readerRate") private var readerRate = 1.0
-    private let whisper = WhisperSetup.detect()
     @AppStorage("settingsTab") private var tab = SettingsRequest.Tab.general.rawValue
 
     var body: some View {
@@ -158,35 +154,14 @@ struct SettingsView: View {
                     Text("Opus (gründlicher)").tag("opus")
                     Text("Haiku (am schnellsten)").tag("haiku")
                 }
-                if !Reader.voices().isEmpty {
-                    Picker("Vorlesestimme (Piper)", selection: $readerVoice) {
-                        ForEach(Reader.voices(), id: \.self) { Text(Reader.label($0)).tag($0) }
-                    }
-                    Slider(value: $readerRate, in: 0.7...1.6, step: 0.1) {
-                        Text("Vorlesetempo: \(readerRate, specifier: "%.1f")×")
-                    }
-                    HStack {
-                        Button(model.reader.speaking ? "Stopp" : "Probehören") {
-                            if model.reader.speaking { model.reader.stop() } else {
-                                model.reader.speak("Hallo, ich bin die Stimme \(Reader.label(readerVoice)). So klingt eine E-Mail, wenn MiniMail sie dir vorliest.",
-                                                   voice: readerVoice, rate: readerRate)
-                            }
-                        }
-                        if let e = model.reader.error { Text(e).font(.caption).foregroundStyle(.red) }
-                    }
-                    .onChange(of: readerVoice) { _, _ in model.reader.stop() }
-                }
-                Picker("Diktat", selection: $dictationEngine) {
-                    Text(whisper.map { "Whisper \($0.modelName) (OpenWispr, lokal)" } ?? "Whisper (nicht gefunden)").tag("whisper")
-                    Text("macOS-Spracherkennung").tag("apple")
-                }
             } header: {
                 Text("KI-Entwürfe (Claude Code)")
             } footer: {
                 Text("Nutzt die installierte Claude-Code-CLI ohne Werkzeuge. Der Mailinhalt wird dafür an Anthropic gesendet.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-
+            DictationSettings()
+            ReadAloudSettings(model: model)
         }
         .formStyle(.grouped)
     }
