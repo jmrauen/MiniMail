@@ -1,32 +1,40 @@
-# MiniMail IMAP
-
-Parallele Version von MiniMail (`~/Devel/MiniMail`) mit zusätzlichen **IMAP-Konten**.
-Eigene App (`MiniMail.app`, Bundle-ID `local.minimail.imap`), eigener Datenordner
-(`~/Library/Application Support/MiniMail IMAP`) und eigener Schlüsselbund-Eintrag.
-
-## IMAP
-
-- Einrichten unter Einstellungen → Konten → + (links unten) (Server werden für Gmail, iCloud, GMX, web.de, T-Online,
-  Posteo, mailbox.org, IONOS, Strato, Yahoo, freenet vorgeschlagen). Passwort im Schlüsselbund.
-- Aufbau: `IMAPBridge.swift` beantwortet die Graph-Pfade (`imap/<konto>/mailFolders/…`, `…/messages/…`), die die App
-  ohnehin benutzt. `Graph.call` leitet solche Pfade dorthin um, die Oberfläche bleibt dadurch unverändert.
-  `IMAPClient.swift` (IMAP und SMTP über TLS/STARTTLS, ohne externe Bibliotheken), `MIME.swift` (Zerlegen und Bauen von Mails).
-- Notizen, „Später“, „Auf Antwort warten“ und Kategorien liegen bei IMAP lokal (`imap-<konto>.json`), verknüpft über die Message-ID.
-- Verlauf: Suche über References/In-Reply-To in Posteingang, Gesendet, Archiv und dem aktuellen Ordner;
-  Zitate werden heuristisch abgeschnitten (Graph liefert dafür `uniqueBody`).
-- Fehlende Ordner (Archiv, Papierkorb) werden beim ersten Verschieben angelegt.
-- Scheitert die Anmeldung (Passwort fehlt oder abgelehnt), fragt ein Hinweis nach dem Passwort; bei Gmail mit Knopf zur Google-Seite für App-Passwörter. „Später“ blendet ihn bis zum nächsten Start aus.
-- Vorschautexte werden im Hintergrund nachgeladen (erst 32 KB, ohne Ergebnis 512 KB); gescheiterte Abrufe probiert der nächste Abgleich erneut.
-- Ordner anlegen/umbenennen/löschen (Kontextmenü in der Seitenleiste): `CREATE`, `RENAME` bzw. `DELETE` samt Unterordnern, die Mails darin sind danach endgültig weg.
-- Noch nicht: OAuth-Anmeldung (Gmail/iCloud nur mit App-Passwort, Outlook.com gar nicht), Push (IDLE) – abgeglichen wird alle 30 Sekunden.
-- Die Microsoft-Anmeldung ist weiterhin Voraussetzung.
-
----
-
 # MiniMail
 
-Ein schlanker, nativer E-Mail-Client für macOS 14+ (SwiftUI) für Microsoft 365 / Exchange Online.
-Er nutzt die Microsoft Graph API, braucht keine externen Bibliotheken und unterstützt freigegebene Postfächer.
+Ein schlanker, nativer E-Mail-Client für macOS 14 oder neuer (SwiftUI): Microsoft 365 / Exchange Online mit
+freigegebenen Postfächern, dazu IMAP-Konten. Ohne externe Bibliotheken.
+
+![Hauptfenster mit Posteingang und Mailverlauf](docs/bilder/hauptfenster.png)
+
+*Alle Bilder zeigen erfundene Beispieldaten.*
+
+## Installieren
+
+1. Auf der Seite [Releases](https://github.com/jmrauen/MiniMail/releases/latest) die aktuelle DMG laden und öffnen.
+2. „MiniMail“ auf „Programme“ ziehen und starten. Die App ist von Apple notarisiert.
+3. Client-ID und Mandant eintragen und mit Microsoft 365 anmelden. Eine Microsoft-Anmeldung ist auch dann nötig,
+   wenn du vor allem IMAP-Konten nutzen willst.
+
+<img src="docs/bilder/anmeldung.png" width="600" alt="Anmeldefenster mit Feldern für Client-ID und Mandant">
+
+### Bei Microsoft registrieren
+
+Client-ID und Mandant gibt es einmal je Organisation. Wer Microsoft 365 verwaltet, legt dafür eine App-Registrierung an.
+Die Schritte stehen in der App unter „Anleitung: MiniMail bei Microsoft registrieren …“ und
+[weiter unten](#einmalig-app-in-entra-id-registrieren).
+
+<img src="docs/bilder/microsoft-1.png" width="420" alt="Anleitung in der App, Schritte 1 bis 4"> <img src="docs/bilder/microsoft-2.png" width="420" alt="Anleitung in der App, Schritte 3 bis 6">
+
+### Diktieren und Vorlesen
+
+Beides ist freiwillig und läuft lokal auf dem Mac. Unter **Einstellungen → KI & Sprache** steht, ob Whisper (Diktieren)
+und Piper (Vorlesen) installiert sind; von dort lässt sich auch die Installation starten.
+Ohne Whisper nutzt MiniMail die macOS-Spracherkennung.
+
+<img src="docs/bilder/ki-und-sprache.png" width="600" alt="Einstellungen für KI, Diktieren und Vorlesen">
+
+### Mails schreiben
+
+<img src="docs/bilder/verfassen.png" width="600" alt="Verfassen-Fenster mit Empfängern und Text">
 
 ## Funktionen
 
@@ -97,6 +105,23 @@ Er nutzt die Microsoft Graph API, braucht keine externen Bibliotheken und unters
 - **Einstellungen → Konten**: links alle Postfächer (Microsoft 365 eigenes/freigegebene, IMAP), rechts Anzeigename, Signatur und je nach Art Anmeldung (mit App-Registrierung unter „Erweitert“), Freigabe-Hinweis oder Server. Rechtsklick auf ein Postfach in der Seitenleiste öffnet genau dieses.
 - Schriftgröße der Mailliste einstellbar (Einstellungen → Darstellung)
 - Token liegen im macOS-Schlüsselbund
+
+## IMAP
+
+- Einrichten unter Einstellungen → Konten → + (links unten) (Server werden für Gmail, iCloud, GMX, web.de, T-Online,
+  Posteo, mailbox.org, IONOS, Strato, Yahoo, freenet vorgeschlagen). Passwort im Schlüsselbund.
+- Aufbau: `IMAPBridge.swift` beantwortet die Graph-Pfade (`imap/<konto>/mailFolders/…`, `…/messages/…`), die die App
+  ohnehin benutzt. `Graph.call` leitet solche Pfade dorthin um, die Oberfläche bleibt dadurch unverändert.
+  `IMAPClient.swift` (IMAP und SMTP über TLS/STARTTLS, ohne externe Bibliotheken), `MIME.swift` (Zerlegen und Bauen von Mails).
+- Notizen, „Später“, „Auf Antwort warten“ und Kategorien liegen bei IMAP lokal (`imap-<konto>.json`), verknüpft über die Message-ID.
+- Verlauf: Suche über References/In-Reply-To in Posteingang, Gesendet, Archiv und dem aktuellen Ordner;
+  Zitate werden heuristisch abgeschnitten (Graph liefert dafür `uniqueBody`).
+- Fehlende Ordner (Archiv, Papierkorb) werden beim ersten Verschieben angelegt.
+- Scheitert die Anmeldung (Passwort fehlt oder abgelehnt), fragt ein Hinweis nach dem Passwort; bei Gmail mit Knopf zur Google-Seite für App-Passwörter. „Später“ blendet ihn bis zum nächsten Start aus.
+- Vorschautexte werden im Hintergrund nachgeladen (erst 32 KB, ohne Ergebnis 512 KB); gescheiterte Abrufe probiert der nächste Abgleich erneut.
+- Ordner anlegen/umbenennen/löschen (Kontextmenü in der Seitenleiste): `CREATE`, `RENAME` bzw. `DELETE` samt Unterordnern, die Mails darin sind danach endgültig weg.
+- Noch nicht: OAuth-Anmeldung (Gmail/iCloud nur mit App-Passwort, Outlook.com gar nicht), Push (IDLE) – abgeglichen wird alle 30 Sekunden.
+- Die Microsoft-Anmeldung ist weiterhin Voraussetzung.
 
 ## Tastenkürzel
 
