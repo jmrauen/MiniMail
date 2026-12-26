@@ -178,3 +178,7 @@ Danach die App z. B. nach `/Programme` ziehen. Beim ersten Start Client-ID und M
 
 `build.sh` signiert mit dem ersten gefundenen „Apple Development“-Zertifikat (oder `MINIMAIL_SIGN_IDENTITY`). So erkennt der
 Schlüsselbund die App nach einem Neubau wieder; „Immer erlauben“ muss nur einmal bestätigt werden.
+
+## Lizenz
+
+[MIT](LICENSE)

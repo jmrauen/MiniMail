@@ -52,10 +52,10 @@ struct CTPerson: Codable, Identifiable, Hashable {
 enum ChurchTools {
     static let color = Color(red: 0.16, green: 0.45, blue: 0.75)
 
+    /// Adresse aus den Einstellungen, leer ohne Eintrag.
     static var baseURL: String {
         let s = UserDefaults.standard.string(forKey: "churchtoolsURL") ?? ""
-        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (t.isEmpty ? "https://elimharburg.church.tools" : t).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return s.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
     static func personURL(_ id: Int) -> URL? {
@@ -69,6 +69,9 @@ enum ChurchTools {
     private static func get(_ path: String, query: [(String, String)] = [], token explicit: String? = nil) async throws -> Data {
         guard let token = explicit ?? token else {
             throw GraphError(message: "Kein ChurchTools-Token hinterlegt (Einstellungen → ChurchTools).")
+        }
+        guard !baseURL.isEmpty else {
+            throw GraphError(message: "Keine ChurchTools-Adresse hinterlegt (Einstellungen → ChurchTools).")
         }
         guard var c = URLComponents(string: "\(baseURL)/api/\(path)") else {
             throw GraphError(message: "Ungültige ChurchTools-Adresse.")
@@ -415,7 +418,7 @@ struct ChurchToolsCard: View {
 // MARK: Einstellungen
 
 struct ChurchToolsSettings: View {
-    @AppStorage("churchtoolsURL") private var url = "https://elimharburg.church.tools"
+    @AppStorage("churchtoolsURL") private var url = ""
     @State private var token = ChurchTools.token ?? ""
     @State private var status: String?
 
@@ -441,7 +444,7 @@ struct ChurchToolsSettings: View {
                             } catch { status = error.localizedDescription }
                         }
                     }
-                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || url.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {
                 Text("ChurchTools")
