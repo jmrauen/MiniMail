@@ -1031,6 +1031,9 @@ struct MessageDetailView: View {
                     .labelsHidden()
                     .fixedSize()
                     .controlSize(.small)
+                    .onChange(of: threadView) { _, on in
+                        if on, let mb = model.detailMailbox { model.markOpened(m, in: mb) }
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 10) {

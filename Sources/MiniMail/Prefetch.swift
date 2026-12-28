@@ -181,13 +181,7 @@ extension AppModel {
         }
         // Erst vorladen, dann den Server informieren: der PATCH soll das Vorladen nicht aufhalten.
         prefetchNeighbors(of: id, in: mb)
-        let unread = m.isRead == false, returned = m.isReturned
-        if unread || returned {
-            Task {
-                if unread { await self.setRead(true, id: id) }
-                if returned { await self.clearReturned(m.id, in: mb) }
-            }
-        }
+        markOpened(m, in: mb)
         return true
     }
 }

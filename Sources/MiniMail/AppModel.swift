@@ -763,13 +763,7 @@ final class AppModel {
                 self.storeBundle(DetailBundle(message: m, attachments: atts, thread: full, mailbox: mb, loadedAt: Date()))
             }
             prefetchNeighbors(of: id, in: mb)
-            let unread = m.isRead == false, returned = m.isReturned
-            if unread || returned {
-                Task {
-                    if unread { await self.setRead(true, id: id) }
-                    if returned { await self.clearReturned(m.id, in: mb) }
-                }
-            }
+            markOpened(m, in: mb)
         } catch {
             if selectedMessageID == id { show(error) }
         }
@@ -882,6 +876,21 @@ final class AppModel {
         do {
             try await graph.call("PATCH", "\(sel.mailbox.id)/messages/\(id)", json: ["isRead": read])
         } catch { show(error) }
+    }
+
+    /// Geöffnete Mail als gelesen markieren, bei einem zugeklappten Verlauf auch die älteren Mails darin:
+    /// die Verlaufsansicht zeigt sie alle, sonst bliebe die Zeile trotz Lesen ungelesen.
+    func markOpened(_ m: Message, in mb: Mailbox) {
+        let threadView = UserDefaults.standard.object(forKey: "threadView") as? Bool ?? true
+        let members = threadView ? Set(threadMembers(m.id)) : []
+        var unread = messages.filter { members.contains($0.id) && $0.id != m.id && $0.isRead == false }.map(\.id)
+        if m.isRead == false { unread.insert(m.id, at: 0) }
+        let returned = m.isReturned
+        guard !unread.isEmpty || returned else { return }
+        Task {
+            for id in unread { await self.setRead(true, id: id) }
+            if returned { await self.clearReturned(m.id, in: mb) }
+        }
     }
 
     func toggleReadSelected() async {
