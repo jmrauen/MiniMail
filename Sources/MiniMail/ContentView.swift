@@ -1213,6 +1213,7 @@ struct HTMLView: NSViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.defaultWebpagePreferences.allowsContentJavaScript = false
         cfg.websiteDataStore = .nonPersistent()
+        cfg.userContentController.addUserScript(AutoLink.userScript)
         let wv = AvatarDropWebView(frame: .zero, configuration: cfg)
         wv.navigationDelegate = context.coordinator
         return wv
