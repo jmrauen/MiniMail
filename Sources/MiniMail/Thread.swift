@@ -29,8 +29,35 @@ extension AppModel {
         if mb.isIMAP { q.append(("$x-current", currentID)) }
         let r: GraphList<Message>? = try? await graph.get("\(mb.id)/messages", query: q, headers: Self.htmlPrefer)
         let list = filterThread(r?.value ?? [], in: mb, currentID: currentID)
+        return await addFullBodies(list, in: mb)
+    }
 
-        return list
+    nonisolated static func isForward(_ subject: String?) -> Bool {
+        (subject ?? "").range(of: #"^\s*(WG|Fwd?|FW|Wtr)\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    nonisolated static func isReply(_ subject: String?) -> Bool {
+        (subject ?? "").range(of: #"^\s*(AW|Re|Antw)\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// `uniqueBody` enthält keine zitierten Mails. Bei Weiterleitungen und bei der ältesten Mail
+    /// (wenn sie selbst eine Antwort ist) steht das Zitat sonst nirgends im Verlauf: ganzen Text nachladen.
+    private func addFullBodies(_ list: [Message], in mb: Mailbox) async -> [Message] {
+        let wanted = list.filter { Self.isForward($0.subject) || ($0.id == list.last?.id && Self.isReply($0.subject)) }.map(\.id)
+        guard !wanted.isEmpty else { return list }
+        let bodies = await withTaskGroup(of: (String, ItemBody?).self) { g in
+            for id in wanted {
+                g.addTask {
+                    let m: Message? = try? await self.graph.get(
+                        "\(mb.id)/messages/\(id)", query: [("$select", "id,body")], headers: Self.htmlPrefer)
+                    return (id, m?.body)
+                }
+            }
+            var out: [String: ItemBody] = [:]
+            for await (id, b) in g { if let b { out[id] = b } }
+            return out
+        }
+        return list.map { var m = $0; m.body = bodies[m.id]; return m }
     }
 
     /// Entwürfe (auch gelöschte) und Mails aus „Gelöschte Elemente“ gehören nicht in den Verlauf –
@@ -77,7 +104,7 @@ extension AppModel {
     /// Lädt außerdem die Anhangslisten (ohne Inhalt) der Mails mit Anhängen.
     func loadThreadImages(_ list: [Message], in mb: Mailbox) async {
         Task { await loadThreadPhotos(list) }
-        let needs = list.filter { ($0.uniqueBody?.content ?? "").contains("cid:") && threadAttachments[$0.id] == nil }.map(\.id)
+        let needs = list.filter { (($0.uniqueBody?.content ?? "").contains("cid:") || ($0.body?.content ?? "").contains("cid:")) && threadAttachments[$0.id] == nil }.map(\.id)
         let filesOnly = list.filter { $0.hasAttachments == true && threadFiles[$0.id] == nil && !needs.contains($0.id) }.map(\.id)
         guard !needs.isEmpty || !filesOnly.isEmpty else { return }
         let found = await withTaskGroup(of: (String, [Attachment]).self) { g in
@@ -305,6 +332,11 @@ extension AppModel {
             // Ältere Mail gewählt: Karte markieren, die Ansicht scrollt nach dem Laden dorthin.
             let anchor = isCurrent && i > 0 ? " id=\"current\"" : ""
             var body = m.uniqueBody?.content ?? ""
+            // Ganzer Text samt Zitat, wenn das Zitat sonst nicht im Verlauf steht (siehe addFullBodies).
+            if let full = m.body, !full.content.isEmpty {
+                body = full.contentType.lowercased() == "text"
+                    ? "<div style=\"white-space:pre-wrap\">\(full.content.htmlEscaped)</div>" : full.content
+            }
             if body.isEmpty { body = isCurrent ? (current.body?.content ?? "") : (m.bodyPreview?.htmlEscaped ?? "") }
             body = RichEditor.split(body).body
 
@@ -312,7 +344,9 @@ extension AppModel {
             let (main, rest) = Self.splitQuoted(body)
             if let rest {
                 let who = Self.quotedAuthor(rest).map { " von \($0.htmlEscaped)" } ?? ""
-                body = main + "<details class=\"more\"><summary><span class=\"m\"><b>Mehr anzeigen</b>\(who)</span><span class=\"l\"><b>Weniger anzeigen</b></span></summary>\(rest)</details>"
+                // Älteste Mail ist eine Weiterleitung: der weitergeleitete Text ist der eigentliche Inhalt, gleich zeigen.
+                let open = i == thread.count - 1 && Self.isForward(m.subject) ? " open" : ""
+                body = main + "<details class=\"more\"\(open)><summary><span class=\"m\"><b>Mehr anzeigen</b>\(who)</span><span class=\"l\"><b>Weniger anzeigen</b></span></summary>\(rest)</details>"
             }
             let atts = isCurrent && !detailAttachments.isEmpty ? detailAttachments : (threadAttachments[m.id] ?? [])
             for a in atts where body.contains("cid:") {
